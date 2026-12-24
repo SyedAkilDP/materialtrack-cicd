@@ -1,0 +1,7 @@
+[
+  {"id": "MAT001", "material": "Cement", "quantity": 500, "minimum_stock": 100},
+  {"id": "MAT002", "material": "Steel", "quantity": 30, "minimum_stock": 100},
+  {"id": "MAT003", "material": "Copper Cable", "quantity": -20, "minimum_stock": 50},
+  {"id": "MAT004", "material": "PVC Pipes", "quantity": 200, "minimum_stock": 50},
+  {"id": "MAT001", "material": "Cement", "quantity": 500, "minimum_stock": 100}
+]

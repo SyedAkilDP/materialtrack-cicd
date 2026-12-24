@@ -1,0 +1,240 @@
+name: MaterialTrack CI-CD Pipeline
+
+on:
+  push:
+    branches: [dev, test, production, 'feature/**']
+  pull_request:
+    branches: [dev, test, production]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: materialtrack-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    name: CI - Code Quality and Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate pull request promotion path
+        if: github.event_name == 'pull_request'
+        env:
+          SOURCE: ${{ github.head_ref }}
+          TARGET: ${{ github.base_ref }}
+        run: |
+          case "$SOURCE:$TARGET" in
+            feature/*:dev|dev:test|test:production)
+              echo "Allowed promotion: $SOURCE -> $TARGET" ;;
+            *)
+              echo "::error::Expected feature/* -> dev -> test -> production"
+              exit 1 ;;
+          esac
+
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Ruff linting
+        run: python -m ruff check .
+
+      - name: Pytest unit and API tests
+        run: python -m pytest -v
+
+  verification:
+    name: Verification - Container and Security
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v5
+
+      - name: Build release image
+        run: |
+          docker build --pull \
+            --build-arg APP_VERSION="$GITHUB_SHA" \
+            --build-arg APP_BUILD="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
+            -t "materialtrack:$GITHUB_SHA" .
+          printf '%s' "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" > release-build.txt
+
+      - name: Report all high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: materialtrack:${{ github.sha }}
+          format: table
+          exit-code: '0'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+
+      - name: Enforce security gate for fixable vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: materialtrack:${{ github.sha }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+
+      - name: Start verified container
+        run: |
+          docker run -d --name materialtrack-ci \
+            -p 127.0.0.1:5000:5000 "materialtrack:$GITHUB_SHA"
+
+      - name: Wait for container readiness
+        run: |
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 3 http://127.0.0.1:5000/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Container did not become healthy"
+          exit 1
+
+      - name: Verify dashboard, version and inventory API
+        run: |
+          curl -fsS http://127.0.0.1:5000/dashboard -o dashboard.html
+          grep -q 'MaterialTrack' dashboard.html
+          curl -fsS http://127.0.0.1:5000/version | python -c 'import json, os, sys; d=json.load(sys.stdin); assert d["commit"] == os.environ["GITHUB_SHA"]; assert d["build"] == os.environ["GITHUB_RUN_ID"] + "-" + os.environ["GITHUB_RUN_ATTEMPT"]'
+          curl -fsS -H 'Content-Type: application/json' \
+            --data-binary @data/sample_inventory.json \
+            http://127.0.0.1:5000/validate | python -c 'import json, sys; assert json.load(sys.stdin)["summary"] == {"total_records": 5, "sufficient_stock": 2, "low_stock": 1, "invalid_records": 1, "duplicate_records": 1}'
+          echo "Dashboard, release identity and inventory API passed"
+
+      - name: Save the exact verified production image
+        if: github.ref == 'refs/heads/production' && github.event_name != 'pull_request'
+        run: docker save --output verified-image.tar "materialtrack:$GITHUB_SHA"
+
+      - name: Upload the verified release artifact
+        if: github.ref == 'refs/heads/production' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-image-${{ github.run_id }}
+          path: |
+            verified-image.tar
+            release-build.txt
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+      - name: Display container logs
+        if: always()
+        run: docker logs materialtrack-ci || true
+
+      - name: Cleanup container
+        if: always()
+        run: docker rm -f materialtrack-ci || true
+
+  cd:
+    name: CD - Publish and Deploy
+    needs: verification
+    if: github.ref == 'refs/heads/production' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download verified image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-image-${{ github.run_id }}
+
+      - name: Load exactly the image that passed verification
+        run: |
+          docker load --input verified-image.tar
+          docker image inspect "materialtrack:$GITHUB_SHA" > /dev/null
+          echo "RELEASE_BUILD=$(cat release-build.txt)" >> "$GITHUB_ENV"
+
+      - name: Authenticate to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish commit tag and production tag
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker tag "materialtrack:$GITHUB_SHA" "$image:$GITHUB_SHA"
+          docker tag "materialtrack:$GITHUB_SHA" "$image:production"
+          docker push "$image:$GITHUB_SHA" | tee push.log
+          digest=$(awk '/digest: sha256:/ {for (i=1; i<=NF; i++) if ($i=="digest:") print $(i+1)}' push.log | tail -1)
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No valid published image digest found"
+            exit 1
+          fi
+          docker push "$image:production"
+          echo "IMAGE_REF=$image@$digest" >> "$GITHUB_ENV"
+          echo "Published immutable reference: $image@$digest"
+
+      - name: Explain bootstrap mode
+        if: vars.DEPLOY_ENABLED != 'true'
+        run: echo "::notice::Registry publish completed; Render deployment is DISABLED until configured."
+
+      - name: Trigger Render deployment of verified digest
+        if: vars.DEPLOY_ENABLED == 'true'
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+          RENDER_SERVICE_URL: ${{ vars.RENDER_SERVICE_URL }}
+        run: |
+          if [[ -z "$RENDER_DEPLOY_HOOK" || -z "$RENDER_SERVICE_URL" ]]; then
+            echo "::error::Render secret or service URL is missing"
+            exit 1
+          fi
+          if ! curl --fail --silent --get --max-time 30 \
+            --data-urlencode "imgURL=$IMAGE_REF" "$RENDER_DEPLOY_HOOK" \
+            --output deploy-response.json; then
+            echo "::error::Render rejected the deployment request"
+            exit 1
+          fi
+          echo "Render accepted deployment request; waiting for new release."
+
+      - name: Verify live production release
+        if: vars.DEPLOY_ENABLED == 'true'
+        env:
+          RENDER_SERVICE_URL: ${{ vars.RENDER_SERVICE_URL }}
+        run: |
+          url="${RENDER_SERVICE_URL%/}"
+          for attempt in {1..60}; do
+            if curl -fsS --max-time 8 "$url/version" -o version.json \
+              && python -c 'import json, os; d=json.load(open("version.json")); assert d == {"commit": os.environ["GITHUB_SHA"], "build": os.environ["RELEASE_BUILD"]}' 2>/dev/null; then
+              curl -fsS --max-time 15 "$url/health" | python -c 'import json,sys; assert json.load(sys.stdin)["status"] == "healthy"'
+              curl -fsS --max-time 15 "$url/dashboard" -o dashboard.html
+              grep -q 'MaterialTrack' dashboard.html
+              echo "Confirmed exact release is live and healthy"
+              exit 0
+            fi
+            echo "Waiting for new production version (attempt $attempt)"
+            sleep 5
+          done
+          echo "::error::Expected release did not become live"
+          exit 1

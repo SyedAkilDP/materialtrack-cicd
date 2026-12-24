@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>MaterialTrack | Inventory Control</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">MT</div>
+            <div>
+                <h2>MaterialTrack</h2>
+                <p>Inventory Operations</p>
+            </div>
+        </div>
+
+        <nav class="navigation">
+            <p class="nav-label">WORKSPACE</p>
+
+            <a href="#overview">Overview</a>
+            <a href="#inventory-register">Material Register</a>
+            <a href="#data-input">Validate Inventory</a>
+            <a href="/health" target="_blank">System Health</a>
+        </nav>
+
+        <div class="sidebar-footer">
+            <span>MaterialTrack v1.0.0</span>
+            <p>Engineering & Construction PoC</p>
+        </div>
+
+    </aside>
+
+    <div class="workspace">
+
+        <header class="topbar">
+            <span>Operations / Inventory Control</span>
+            <span class="environment">Inventory Workspace</span>
+        </header>
+
+        <main>
+
+            <section id="overview" class="page-heading">
+                <div>
+                    <h1>Material Inventory Control</h1>
+                    <p>
+                        Monitor stock availability and identify
+                        inventory discrepancies.
+                    </p>
+                </div>
+
+                <a href="#data-input" class="primary-button">
+                    + Validate Inventory
+                </a>
+            </section>
+
+            <section class="metrics">
+
+                <article class="metric-card neutral">
+                    <span>Total Records</span>
+                    <strong id="total_records">0</strong>
+                    <p>Materials inspected</p>
+                </article>
+
+                <article class="metric-card success">
+                    <span>Sufficient Stock</span>
+                    <strong id="sufficient_stock">0</strong>
+                    <p>Meets stock requirements</p>
+                </article>
+
+                <article class="metric-card warning">
+                    <span>Low Stock</span>
+                    <strong id="low_stock">0</strong>
+                    <p>Replenishment required</p>
+                </article>
+
+                <article class="metric-card danger">
+                    <span>Invalid Records</span>
+                    <strong id="invalid_records">0</strong>
+                    <p>Requires data correction</p>
+                </article>
+
+                <article class="metric-card duplicate">
+                    <span>Duplicates</span>
+                    <strong id="duplicate_records">0</strong>
+                    <p>Repeated material IDs</p>
+                </article>
+
+            </section>
+
+            <section id="inventory-register" class="panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h2>Material Inventory Register</h2>
+                        <p>Inventory validation and stock status</p>
+                    </div>
+
+                    <span class="panel-label">Validation Report</span>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Material ID</th>
+                                <th>Material Name</th>
+                                <th>Available Quantity</th>
+                                <th>Minimum Stock</th>
+                                <th>Stock Status</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="results">
+                            <tr>
+                                <td colspan="5" class="empty-state">
+                                    No records validated yet.
+                                    Load a sample or submit inventory data.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+            </section>
+
+            <section id="data-input" class="panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h2>Inventory Data Input</h2>
+                        <p>Submit material records for validation.</p>
+                    </div>
+
+                    <span class="panel-label">JSON</span>
+                </div>
+
+                <div class="input-layout">
+
+                    <div class="editor">
+                        <textarea id="inventory"
+                            aria-label="Inventory JSON"
+                            spellcheck="false"
+                            placeholder="Paste inventory records in JSON format..."></textarea>
+
+                        <div class="actions">
+                            <button id="sample" class="secondary-button">
+                                Load Sample
+                            </button>
+
+                            <button id="validate" class="primary-button">
+                                Validate Inventory
+                            </button>
+
+                            <button id="clear" class="secondary-button">
+                                Clear
+                            </button>
+                        </div>
+
+                        <p id="message" role="status"></p>
+                    </div>
+
+                    <aside class="validation-rules">
+
+                        <h3>Validation Rules</h3>
+
+                        <div class="rule">
+                            <span class="rule-dot green"></span>
+                            <div>
+                                <strong>Sufficient Stock</strong>
+                                <p>Quantity meets minimum stock.</p>
+                            </div>
+                        </div>
+
+                        <div class="rule">
+                            <span class="rule-dot amber"></span>
+                            <div>
+                                <strong>Low Stock</strong>
+                                <p>Quantity below minimum stock.</p>
+                            </div>
+                        </div>
+
+                        <div class="rule">
+                            <span class="rule-dot red"></span>
+                            <div>
+                                <strong>Invalid Record</strong>
+                                <p>Missing or incorrect material data.</p>
+                            </div>
+                        </div>
+
+                        <div class="rule">
+                            <span class="rule-dot purple"></span>
+                            <div>
+                                <strong>Duplicate</strong>
+                                <p>Repeated material identifier.</p>
+                            </div>
+                        </div>
+
+                    </aside>
+
+                </div>
+
+            </section>
+
+            <footer>
+                MaterialTrack | Engineering Inventory Management PoC
+            </footer>
+
+        </main>
+
+    </div>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+</html>
