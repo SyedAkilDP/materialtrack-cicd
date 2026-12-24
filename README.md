@@ -45,3 +45,12 @@ Dashboard: http://127.0.0.1:5003/dashboard
 ## Author
 
 Syed Akil Mohammed — individual CI/CD practice project.
+
+
+## Live production service
+
+- [MaterialTrack dashboard](https://materialtrack-cicd.onrender.com/dashboard)
+- [Health check](https://materialtrack-cicd.onrender.com/health)
+- [Release identity](https://materialtrack-cicd.onrender.com/version)
+
+The free-tier Render deployment serves synthetic inventory data. Production releases require the GitHub environment approval gate.
