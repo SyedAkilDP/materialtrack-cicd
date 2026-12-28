@@ -1,3 +1,7 @@
+## Manual PR Demonstration
+
+Controlled feature-to-development promotion.
+
 # MaterialTrack — CI/CD Practice
 
 Material inventory validation for an engineering/construction site, using synthetic sample data. An independent practice project, not an L&T internal application.
